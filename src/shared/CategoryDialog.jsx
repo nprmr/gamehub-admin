@@ -12,7 +12,7 @@ import {
     Chip,
     Box,
 } from "@mui/material";
-import { Add, Close } from "@mui/icons-material";
+import { Close } from "@mui/icons-material";
 
 export default function CategoryDialog({
                                            open,
@@ -27,10 +27,34 @@ export default function CategoryDialog({
     );
     const [locked, setLocked] = React.useState(initialData?.locked ?? false);
     const [adult, setAdult] = React.useState(initialData?.adult ?? false);
-    const [questions, setQuestions] = React.useState(
-        initialData?.questions ?? []
-    );
-    const [q, setQ] = React.useState("");
+
+    // textarea как строка
+    const [questionsText, setQuestionsText] = React.useState("");
+
+    // нормализация пути к Rive
+    const normalizeRivePath = React.useCallback((val) => {
+        if (!val) return "/rive/fire.riv";
+        let s = String(val).trim().replace(/\\/g, "/");
+
+        // если URL — оставляем как есть
+        if (/^https?:\/\//i.test(s)) return s;
+
+        // добавить расширение .riv если нет
+        if (!/\.riv$/i.test(s)) s += ".riv";
+
+        // схлопнуть дубли /rive/
+        s = s.replace(/(\/rive\/)+/gi, "/rive/");
+
+        // если не начинается с /rive/, добавить
+        if (!s.startsWith("/rive/")) {
+            if (s.startsWith("/")) s = `/rive${s}`;
+            else s = `/rive/${s}`;
+        }
+
+        // убрать двойные слэши
+        s = s.replace(/\/{2,}/g, "/");
+        return s;
+    }, []);
 
     React.useEffect(() => {
         if (open) {
@@ -38,29 +62,36 @@ export default function CategoryDialog({
             setRiveFile(initialData?.riveFile ?? "/rive/fire.riv");
             setLocked(initialData?.locked ?? false);
             setAdult(initialData?.adult ?? false);
-            setQuestions(initialData?.questions ?? []);
-            setQ("");
+            setQuestionsText((initialData?.questions ?? []).join("\n"));
         }
     }, [open, initialData]);
 
-    const addQ = () => {
-        const t = q.trim();
-        if (!t) return;
-        setQuestions((prev) => [...prev, t]);
-        setQ("");
+    const handleSave = () => {
+        const questions = questionsText
+            .split("\n")
+            .map((q) =>
+                q
+                    .trim()
+                    .replace(/^\d+\.\s*/, "") // убираем "1. "
+            )
+            .filter(Boolean);
+
+        const rive = normalizeRivePath(riveFile);
+
+        onSave({ title, riveFile: rive, locked, adult, questions });
     };
-
-    const removeQ = (idx) =>
-        setQuestions((prev) => prev.filter((_, i) => i !== idx));
-
-    const handleSave = () =>
-        onSave({ title, riveFile, locked, adult, questions });
 
     const handleDelete = () => {
         if (window.confirm(`Удалить категорию "${title}"?`)) {
             onDelete(title);
         }
     };
+
+    // подсказка с нормализованным путём
+    const rivePreview = React.useMemo(
+        () => normalizeRivePath(riveFile),
+        [riveFile, normalizeRivePath]
+    );
 
     return (
         <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
@@ -75,18 +106,24 @@ export default function CategoryDialog({
                         onChange={(e) => setTitle(e.target.value)}
                         fullWidth
                     />
+
                     <TextField
                         label="Путь к Rive (например /rive/fire.riv)"
                         value={riveFile}
                         onChange={(e) => setRiveFile(e.target.value)}
+                        onBlur={() => setRiveFile((v) => normalizeRivePath(v))}
+                        helperText={`Сохранится как: ${rivePreview}`}
                         fullWidth
                     />
+
                     <Stack direction="row" spacing={2}>
                         <FormControlLabel
                             control={
                                 <Switch
                                     checked={locked}
-                                    onChange={(e) => setLocked(e.target.checked)}
+                                    onChange={(e) =>
+                                        setLocked(e.target.checked)
+                                    }
                                 />
                             }
                             label="locked (платная)"
@@ -95,45 +132,59 @@ export default function CategoryDialog({
                             control={
                                 <Switch
                                     checked={adult}
-                                    onChange={(e) => setAdult(e.target.checked)}
+                                    onChange={(e) =>
+                                        setAdult(e.target.checked)
+                                    }
                                 />
                             }
                             label="18+ (adult)"
                         />
                     </Stack>
 
+                    {/* textarea для массового ввода */}
                     <Box>
-                        <Stack direction="row" spacing={1} alignItems="center">
-                            <TextField
-                                label="Новый вопрос"
-                                value={q}
-                                onChange={(e) => setQ(e.target.value)}
-                                fullWidth
-                                onKeyDown={(e) => e.key === "Enter" && addQ()}
-                            />
-                            <Button
-                                variant="contained"
-                                startIcon={<Add />}
-                                onClick={addQ}
+                        <TextField
+                            label="Вопросы (каждый с новой строки)"
+                            value={questionsText}
+                            onChange={(e) => setQuestionsText(e.target.value)}
+                            fullWidth
+                            multiline
+                            minRows={5}
+                            margin="normal"
+                        />
+
+                        {questionsText.trim() && (
+                            <Stack
+                                direction="row"
+                                spacing={1}
+                                sx={{ mt: 2, flexWrap: "wrap" }}
                             >
-                                Добавить
-                            </Button>
-                        </Stack>
-                        <Stack
-                            direction="row"
-                            spacing={1}
-                            sx={{ mt: 2, flexWrap: "wrap" }}
-                        >
-                            {questions.map((it, i) => (
-                                <Chip
-                                    key={i}
-                                    label={it}
-                                    onDelete={() => removeQ(i)}
-                                    deleteIcon={<Close />}
-                                    sx={{ maxWidth: 280 }}
-                                />
-                            ))}
-                        </Stack>
+                                {questionsText
+                                    .split("\n")
+                                    .map((q) =>
+                                        q
+                                            .trim()
+                                            .replace(/^\d+\.\s*/, "")
+                                    )
+                                    .filter(Boolean)
+                                    .map((it, i) => (
+                                        <Chip
+                                            key={i}
+                                            label={it}
+                                            deleteIcon={<Close />}
+                                            sx={{ maxWidth: 280 }}
+                                            onDelete={() => {
+                                                const lines =
+                                                    questionsText.split("\n");
+                                                lines.splice(i, 1);
+                                                setQuestionsText(
+                                                    lines.join("\n")
+                                                );
+                                            }}
+                                        />
+                                    ))}
+                            </Stack>
+                        )}
                     </Box>
                 </Stack>
             </DialogContent>
